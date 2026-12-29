@@ -1,3 +1,4 @@
+import { validatePreview, previewLimit } from "./scene-preview.js";
 import {
   modelSize,
   resizeModel,
@@ -146,7 +147,7 @@ function modelOptions(input) {
 }
 
 export class StlViewer {
-  static version = "2.0.0-rc.10";
+  static version = "2.0.0-rc.11";
   static workerURL = null;
   constructor(parent, options = {}) {
     if (!parent?.appendChild)
@@ -436,11 +437,7 @@ export class StlViewer {
       this.renderer.setDiagnostic(null);
     this._clip();
     try {
-      this.renderer.draw(
-        [...this._models.values()].filter((m) => !m._sceneImportPending),
-        this.camera,
-        this.bg_color,
-      );
+      this.renderer.draw(this._sceneObjects(), this.camera, this.bg_color);
     } catch (error) {
       this.renderer.clear();
       this._error(error);
@@ -450,11 +447,22 @@ export class StlViewer {
       this._invalidate();
     else this._lastTime = 0;
   }
-  _bounds() {
+  // A WebP reference participates only in visibility, framing and picking.
+  // Keep it out of the model registry used by all save and analysis paths.
+  _sceneObjects() {
+    const objects = [...this._models.values()].filter(
+      (m) => !m._sceneImportPending,
+    );
+    if (this._preview) objects.push(this._preview);
+    return objects;
+  }
+  _bounds(includePreview = true) {
     const min = [Infinity, Infinity, Infinity],
       max = [-Infinity, -Infinity, -Infinity];
     let count = 0;
-    for (const model of this._models.values())
+    for (const model of includePreview && this._preview
+      ? this._sceneObjects()
+      : this._models.values())
       if (model.geometry && !model._sceneImportPending) {
         count++;
         const { bounds } = model.geometry,
@@ -636,6 +644,7 @@ export class StlViewer {
     let bytes =
       (this._exportBytes || 0) +
       (this._sceneBytes || 0) +
+      (this._preview?.memoryBytes || 0) +
       (this._printBytes || 0) +
       (this._printCache ? 4 * 1024 ** 2 : 0);
     for (const m of this._models.values())
@@ -838,6 +847,7 @@ export class StlViewer {
   }
   clean() {
     if (this.killsign) return;
+    this._preview?.detach();
     this._generation++;
     this._printCache = null;
     this.camera_bookmarks = [];
@@ -1074,7 +1084,13 @@ export class StlViewer {
   }
   set_selection(id) {
     return this._guard(() => {
-      this.renderer?.setSelection(id === null ? null : this._model(id));
+      this.renderer?.setSelection(
+        id === null
+          ? null
+          : this._preview?.id === id
+            ? this._preview
+            : this._model(id),
+      );
       this._invalidate();
     });
   }
@@ -1300,15 +1316,19 @@ export class StlViewer {
     const direction = norm(sub(far, this.camera.position));
     let id = null,
       distance = Infinity;
-    for (const m of this._models.values())
+    for (const m of this._sceneObjects())
       if (m.geometry && m.opacity > 0 && m.color !== "transparent") {
-        const inv = inverse(modelMatrix(m));
-        const t = intersectGeometry(
-          m.geometry,
-          transform(inv, this.camera.position),
-          transform(inv, direction, 0),
-          sectionPlane(m.geometry.bounds, m.section),
-        );
+        let t;
+        if (m === this._preview) t = m.hit(direction, this.camera);
+        else {
+          const inv = inverse(modelMatrix(m));
+          t = intersectGeometry(
+            m.geometry,
+            transform(inv, this.camera.position),
+            transform(inv, direction, 0),
+            sectionPlane(m.geometry.bounds, m.section),
+          );
+        }
         if (t < distance) {
           distance = t;
           id = m.id;
@@ -1583,13 +1603,20 @@ export class StlViewer {
         "Wait for models to finish opening before saving the scene",
       );
     const models = [...this._models.values()];
-    if (!models.length) throw new Error("No models to export");
+    const preview = this._preview ?? options.preview;
+    if (!models.length && !preview) throw new Error("No models to export");
+    const total = models.length + Number(!!preview);
+    const attachmentSize = format === "vsb" && preview ? preview.sourceSize : 0;
+    if (
+      preview &&
+      (!Number.isSafeInteger(preview.sourceSize) ||
+        preview.sourceSize < 1 ||
+        preview.sourceSize > previewLimit)
+    )
+      throw new Error("Invalid preview file size");
     if (models.some((m) => !m.geometry))
       throw new Error("A model has not finished loading");
-    if (
-      models.length + (format === "vsb" ? 1 : 0) >
-      this.limits.max_archive_entries
-    )
+    if (total + (format === "vsb" ? 1 : 0) > this.limits.max_archive_entries)
       throw new Error("Scene model count limit exceeded");
     const triangles = models.reduce((sum, m) => sum + m.geometry.triangles, 0);
     if (triangles > this.limits.max_triangles)
@@ -1599,13 +1626,14 @@ export class StlViewer {
       !!options.force_basename,
       format === "vsb",
     );
+    if (preview) scene.preview = validatePreview(preview.sceneData());
     const json = JSON.stringify(scene),
       manifestBytes = new Blob([json]).size;
     if (manifestBytes > this.limits.max_file_bytes)
       throw new Error("Scene manifest size limit exceeded");
     if (
       format === "vsb" &&
-      manifestBytes + models.length * 84 + triangles * 50 >
+      manifestBytes + attachmentSize + models.length * 84 + triangles * 50 >
         this.limits.max_uncompressed_bytes
     )
       throw new Error("Scene archive limit exceeded");
@@ -1613,12 +1641,14 @@ export class StlViewer {
     const working =
       MEMORY_OVERHEAD +
       json.length * 8 +
+      attachmentSize * 5 +
       (format === "vsb" ? triangles * 512 : 0);
     assertMemory(this.limits, this._occupiedMemory() + working, "scene export");
     this._exportBytes += working;
     let job, cancel, callbackError;
     try {
       // Capture mesh data and pose before invoking any host progress callback.
+      const previewBytes = attachmentSize ? preview.sourceBytes() : null;
       const snapshot =
         format === "vsb"
           ? models.map((m, index) => ({
@@ -1636,7 +1666,7 @@ export class StlViewer {
           : null;
       options.on_progress?.({
         loaded: 0,
-        total: models.length,
+        total,
         phase: "exporting",
       });
       checkAbort();
@@ -1644,8 +1674,8 @@ export class StlViewer {
       if (format === "vsj") {
         blob = new Blob([json], { type: "application/json" });
         options.on_progress?.({
-          loaded: models.length,
-          total: models.length,
+          loaded: total,
+          total,
           phase: "complete",
         });
       } else {
@@ -1654,6 +1684,7 @@ export class StlViewer {
             kind: "export-scene",
             scene,
             models: snapshot,
+            previewBytes,
             limits: this.limits,
           },
           (progress) => {
@@ -1664,10 +1695,13 @@ export class StlViewer {
               job.cancel();
             }
           },
-          snapshot.flatMap((m) => [
-            m.positions.buffer,
-            ...(m.colors ? [m.colors.buffer] : []),
-          ]),
+          [
+            ...(previewBytes ? [previewBytes] : []),
+            ...snapshot.flatMap((m) => [
+              m.positions.buffer,
+              ...(m.colors ? [m.colors.buffer] : []),
+            ]),
+          ],
         );
         cancel = () => job.cancel();
         signal?.addEventListener("abort", cancel, { once: true });
@@ -1769,6 +1803,7 @@ export class StlViewer {
         }
         data.models.push(model);
       }
+    if (this._preview) data.preview = this._preview.sceneData();
     return as_js_obj ? data : JSON.stringify(data);
   }
   download_vsj(filename = "1.vsj") {
@@ -1780,6 +1815,7 @@ export class StlViewer {
   get_vsb() {
     return {
       vsj: this.get_vsj(true, true, true),
+      ...(this._preview ? { previewBytes: this._preview.sourceBytes() } : {}),
       files: [...this._models.values()]
         .filter((m) => m.geometry)
         .map((m) => ({

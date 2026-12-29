@@ -357,6 +357,7 @@ export class Renderer {
         .filter((m) => m.opacity < 1 || m.display === "xray")
         .sort((a, b) => distance(b) - distance(a));
     const draw = (m) => {
+      if (m.id === -2 && m.drawPreview) return m.drawPreview(this, camera, vp);
       const matrix = modelMatrix(m),
         inv = inverse(matrix),
         g = m.geometry;

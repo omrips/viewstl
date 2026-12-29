@@ -66,7 +66,65 @@ export interface Transform {
   scaley?: number;
   scalez?: number;
 }
+export interface ScenePreview {
+  version: 1;
+  filename: string;
+  view: { row: number; column: number; zoom: number };
+  placement?: {
+    position: CameraState["position"];
+    rotation: CameraState["position"];
+    originalPosition: CameraState["position"];
+    baseRadius: number;
+    scale: number;
+    opacity: number;
+  };
+}
+export type PreparePreview = (
+  file: File,
+  scene: ScenePreview | undefined,
+  signal: AbortSignal,
+) => Promise<WebPSceneObject>;
+
+export interface WebPPreview {
+  readonly version: 1;
+  readonly width: number;
+  readonly transparent: boolean;
+  readonly height: number;
+  readonly columns: number;
+  readonly elevations: readonly number[];
+  readonly defaultRow: number;
+  readonly startAngle: number;
+  readonly depth: { aspect: number; maps: Uint8Array } | null;
+  frame(row: number, column: number): Blob;
+}
+export interface WebPSceneObject {
+  readonly preview: WebPPreview;
+  sceneData(): ScenePreview;
+  readonly sourceSize: number;
+  sourceBytes(): ArrayBuffer;
+  view: ScenePreview["view"];
+  readonly id: number;
+  attach(viewer: StlViewer, options?: { overlap?: boolean }): void;
+  detach(): void;
+  reset(): void;
+  setTransform(
+    kind: "position" | "rotation",
+    value: CameraState["position"],
+  ): boolean;
+  setAppearance(percent: number, opacity: number): void;
+  getState(): {
+    id: number;
+    position: CameraState["position"];
+    rotation: CameraState["position"];
+    scale: number;
+    opacity: number;
+    radius: number;
+  };
+}
+
 export interface SceneExportOptions {
+  /** Standalone preview. An attached preview is already included. */
+  preview?: WebPSceneObject;
   format: "vsb" | "vsj";
   filename?: string;
   /** VSJ only: strip paths/query strings from model references. Default false. */
@@ -262,6 +320,7 @@ export interface ModelInfo {
   file_bytes: number | null;
 }
 export interface Scene {
+  preview?: ScenePreview;
   canvas_height: string | number;
   bg_color: string;
   camera_state: CameraState;
@@ -276,6 +335,7 @@ export interface Scene {
   models: ModelOptions[];
 }
 export interface BinaryScene {
+  previewBytes?: ArrayBuffer;
   vsj: Scene;
   files: Array<{ id: number; bin: ArrayBuffer }>;
 }
@@ -402,6 +462,7 @@ export class StlViewer {
     options?: {
       format?: "vsb" | "vsj";
       files?: File[];
+      prepare_preview?: PreparePreview;
       signal?: AbortSignal;
       on_progress?: (progress: {
         loaded: number;
@@ -413,6 +474,7 @@ export class StlViewer {
     model_ids: number[];
     scene: Partial<Scene>;
     used_files: File[];
+    preview?: WebPSceneObject;
   }>;
   get_vsb(): BinaryScene;
   get_vsb_blob(): Promise<Blob>;
@@ -450,7 +512,13 @@ export type SessionEvent =
   | { type: "busy"; busy: boolean }
   | { type: "opening" | "load-failed"; name: string }
   | { type: "loaded"; name: string; id: number }
-  | { type: "scene-loaded"; name: string; ids: number[] }
+  | { type: "preview-loaded"; name: string; preview: WebPSceneObject }
+  | {
+      type: "scene-loaded";
+      name: string;
+      ids: number[];
+      preview?: WebPSceneObject;
+    }
   | { type: "error"; code: string; message: string; source?: string }
   | {
       type: "animation";
@@ -464,6 +532,8 @@ export type SessionEvent =
       progress: { phase?: string; loaded?: number; total?: number };
     };
 export interface ViewerSessionOptions {
+  /** Opt into local WebP and preview scenes with prepareWebPPreview from viewstl/webp. */
+  prepare_preview?: PreparePreview;
   /** Initial models are added through openFiles/openURL, not viewer_options. */
   viewer_options?: Omit<ViewerOptions, "models" | "allow_drag_and_drop">;
   device_memory?: number;

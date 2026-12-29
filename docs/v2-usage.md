@@ -1,6 +1,6 @@
 # ViewSTL 2 — native WebGL2 plugin
 
-Version: `2.0.0-rc.10` (ViewSTL v2.00 release candidate, GitHub and npm).
+Version: `2.0.0-rc.11` (ViewSTL v2.00 release candidate, GitHub and npm).
 On `main`, the new plugin is in `src/` and `build/`; the legacy tree is in
 `legacy/v1/`. The unchanged `master` branch retains original legacy paths.
 The v2 website is live at https://www.viewstl.com/; https://preview.viewstl.com/
@@ -8,7 +8,7 @@ is its staging site. This guide documents the plugin, which you can host indepen
 
 ## Quick start
 
-Download the plugin ZIP from the [GitHub release](https://github.com/omrips/viewstl/releases/tag/v2.0.0-rc.10),
+Download the plugin ZIP from the [GitHub release](https://github.com/omrips/viewstl/releases/tag/v2.0.0-rc.11),
 then copy its complete `build/` folder to `/viewstl-v2/` on your website.
 Paste these three lines into your page's `<body>`:
 
@@ -320,7 +320,8 @@ callbacks are still called.
 | `opening` | `name` | Beginning an input file. |
 | `progress` | `scene`, `progress: {phase?, loaded?, total?}` | Loading/parsing progress; byte totals can be absent or zero. |
 | `loaded` | `name`, `id` | One model was added successfully. |
-| `scene-loaded` | `name`, `ids` | An entire incoming scene was added successfully. |
+| `preview-loaded` | `name`, `preview` | The optional WebP hook prepared a local preview. |
+| `scene-loaded` | `name`, `ids`, optional `preview` | An entire incoming scene was added successfully. |
 | `load-failed` | `name` | An input failed; see `error` for details. |
 | `error` | `code`, `message`, optional `source` | Loading/initialization error to present in your UI. |
 | `animation` | `id`, `state`, `reason` | Model playback changed; see animation callbacks. |
@@ -426,7 +427,7 @@ the plugin repository or npm package. Ordinary `StlViewer` integrations keep the
   `scripts/prepare-cad.mjs` replaces the pinned glue's dynamic bindings with
   static closures and adds its heap ceiling. The WASM is unmodified. Adapted
   glue, the recipe, license texts and source references ship with the assets.
-- VSJ JSON and VSB archives containing `json_data.vsj` and STL files.
+- VSJ JSON and VSB archives containing `json_data.vsj`, model files and an optional interactive WebP preview.
 - ZIP/3MF uses separately loaded worker chunks containing pinned fflate,
   saxes and xmlchars. Those chunks are not fetched for ordinary STL/OBJ.
 - ZIP accepts stored and deflated entries, validates CRC/length and bounds
@@ -891,6 +892,121 @@ degrees in the UI and compensates for the original mesh center; the plugin's
 `set_rotation` API continues to accept radians with its existing origin behavior.
 Depth translates along the eye-to-model ray while holding the camera fixed.
 
+## Interactive WebP previews
+
+Use the optional browser module `viewstl/webp` or `@omrips/viewstl/webp`.
+With the release ZIP, import the same functions from `./build/webp-preview.js`.
+Keep that file next to the matching viewer, worker, chunks and CAD directory.
+The Node analysis entry handles geometry only.
+
+A ViewSTL preview is a WebP file with additional viewpoints. An ordinary photo,
+animated WebP or re-encoded preview lacks the required ViewSTL data. Keep the
+original bytes when sharing. Most WebP players show the default animated row.
+ViewSTL chooses the closest of 108 transparent images (36 angles at each of
+−35°, 20° and 65°). The default 40 × 40 depth maps approximate overlap and
+picking. Colors and edges come from the images. With depth disabled, each image
+has one flat depth. Sizing is relative to the scene.
+
+### Export a preview
+
+```js
+import { exportWebPPreview } from 'viewstl/webp';
+
+// Use the ID of one loaded, visible mesh.
+const { blob, filename } = await exportWebPPreview(viewer, 0, {
+  filename: 'part.webp',
+  simplifiedDepth: true,
+  on_progress: ({ loaded, total }) => console.log(loaded, total)
+});
+const previewFile = new File([blob], filename, { type: 'image/webp' });
+```
+
+Pass `simplifiedDepth: false` for images only. An optional `signal` cancels
+export. Keep the viewport dimensions stable while rendering. The browser must
+support WebP encoding. The file omits source triangles and physical dimensions.
+Images and coarse depth can still reveal approximate shape. A mixed VSB also
+contains the actual meshes of every regular model. For preview-only sharing,
+send the WebP itself or a VSB containing only the preview.
+
+### Open files in a custom interface
+
+```js
+import { ViewerSession } from 'viewstl';
+import { prepareWebPPreview } from 'viewstl/webp';
+
+let incoming;
+const session = new ViewerSession(document.querySelector('#viewer'), {
+  prepare_preview: prepareWebPPreview,
+  on_event(event) {
+    if (event.type === 'error') console.error(event.message);
+    if (event.type === 'preview-loaded' || event.type === 'scene-loaded') {
+      if (event.preview) incoming = event.preview;
+    }
+  }
+});
+const viewer = await session.ready();
+async function open(files) {
+  incoming = undefined;
+  await session.openFiles(files);
+  // Attach after the batch so the mesh can be selected after the WebP.
+  incoming?.attach(viewer, { overlap: true });
+}
+```
+
+Pass a file input's `files` to `open`. Select one WebP, a WebP and one or more
+models, a single VSB, or a VSJ together with all referenced local files.
+`prepareWebPPreview(file, scene?, signal?)` validates and decodes before any
+attachment. The session emits the prepared object for the host to display.
+Only one preview can be attached per viewer. Attaching another replaces it.
+The preview participates in framing, picking, and the session's movement tools.
+It stays outside `getModels()`, mesh exports, measurements and print checks.
+
+```js
+const object = await prepareWebPPreview(previewFile);
+object.attach(viewer, { overlap: true }); // default placement is beside models
+const { rotation } = object.getState();
+object.setTransform('rotation', { ...rotation, z: 30 }); // degrees
+object.setAppearance(110, 0.85); // scale percent and opacity
+await viewer.download_scene({ format: 'vsb', filename: 'assembly' });
+await viewer.download_scene({ format: 'vsj', filename: 'assembly', force_basename: true });
+object.detach();
+```
+
+Use `object.id` with `session.setPosition`, `session.setRotation`,
+`session.moveDepth` or `viewer.set_selection`. Scale ranges from 1 to 1000 percent
+and opacity from 0.05 to 1. `reset()` restores the initial placement and appearance.
+`object.sourceBytes()` returns a copy of the original file. Preview files are
+limited to 32 MiB. The plugin reads local files and never fetches preview URLs.
+
+### Restore a preview from a scene
+
+```js
+const restored = await viewer.import_scene(sceneFile, {
+  files: companionFiles, // [] for VSB
+  prepare_preview: prepareWebPPreview
+});
+restored.preview?.attach(viewer);
+```
+
+Use `import_scene` for preview scenes. Without the hook, it rejects these scenes
+before adding models. VSB stores the unmodified WebP in `preview.webp` alongside
+`json_data.vsj` and regular model meshes. VSJ stores the WebP basename and
+requires one exact matching local file. Mixed scenes restore position, rotation,
+scale, opacity and camera. Preview-only scenes store row, column and zoom.
+
+For an image-only interface, call `readWebPPreview(file, { signal })` from the
+same module. `preview.frame(row, column)` returns an image Blob with zero-based
+indices. `nearestWebPView(preview, viewer.get_camera_state())` picks a frame.
+`prepareWebPObject(document, preview, { scene, signal })` reuses parsed data.
+When drawing frames yourself, update the detached object's `view` with
+`{ row, column, zoom }` (zoom 0.25–4) and pass it to
+`viewer.export_scene({ format: 'vsb', preview: object })` on an empty viewer.
+
+The [complete local file example](https://github.com/omrips/viewstl/tree/v2.0.0-rc.11/examples/v2)
+is included in the ZIP and npm packages. Serve the package root over HTTP
+and open `examples/v2/webp.html`. Try saving a VSB, clearing the viewer and
+opening the VSB again. Repeat with a VSJ and its original files.
+
 ## Saving ViewSTL scenes
 
 Use `export_scene` for a Blob or `download_scene` for a browser download:
@@ -914,7 +1030,7 @@ Errors reject the Promise instead of using the import-error callback. Cancellati
 and throwing progress callbacks release the worker and memory reservation.
 
 VSB uses the existing ZIP layout: `json_data.vsj` plus one colored binary STL per
-model. Mesh encoding and compression run in a disposable worker using copied
+model, with an optional `preview.webp` attachment. Mesh encoding and compression run in a disposable worker using copied
 snapshot buffers; renderer buffers remain intact. Camera, background, grid,
 transforms, model colors/opacity, viewing modes and sections stay in the manifest.
 Original model names are kept as `orig_filename`. As with the legacy VSB format,
@@ -936,6 +1052,7 @@ only the selected model. There is no user-selectable scope dropdown. The low-lev
 
 ## Opening ViewSTL scenes
 
+For [interactive previews](#interactive-webp-previews), supply the WebP hook and attach the returned object.
 Use the Promise-based `import_scene` API for local files or public URLs:
 
 ```js
@@ -953,7 +1070,7 @@ await viewer.import_scene('https://example.com/scene.vsb');
 await viewer.import_scene('https://example.com/download?id=123', { format: 'vsj' });
 ```
 
-VSB archives contain `json_data.vsj` and their model files. VSJ manifests reference
+VSB archives contain `json_data.vsj`, their model files and any WebP attachment. VSJ manifests reference
 separate files: supplied local files match by exact relative path or unambiguous
 basename. Missing or ambiguous files reject with an actionable error. Absolute
 HTTP/HTTPS references use the configured URL relay. For a remote VSJ, relative

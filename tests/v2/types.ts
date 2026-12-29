@@ -119,3 +119,40 @@ console.log(
   bookmarks,
   viewer.get_model_info(0, { measurements: false }),
 );
+
+import {
+  prepareWebPPreview,
+  exportWebPPreview,
+  readWebPPreview,
+  nearestWebPView,
+  prepareWebPObject,
+  type WebPSceneObject,
+} from "../../build/webp-preview.js";
+const previewSession = new ViewerSession(document.createElement("div"), {
+  prepare_preview: prepareWebPPreview,
+  on_event(event) {
+    if (event.type === "preview-loaded" || event.type === "scene-loaded") {
+      event.preview?.attach(viewer);
+    }
+  },
+});
+async function checkPreview(file: File) {
+  const preview = await readWebPPreview(file);
+  const object: WebPSceneObject = await prepareWebPObject(document, preview);
+  object.view = {
+    ...nearestWebPView(preview, viewer.get_camera_state()),
+    zoom: 1,
+  };
+  previewSession.setRotation(object.id, object.getState().rotation);
+  object.setAppearance(110, 0.75);
+  await viewer.export_scene({ format: "vsb", preview: object });
+  const loaded = await viewer.import_scene(file, {
+    files: [file],
+    prepare_preview: prepareWebPPreview,
+  });
+  loaded.preview?.attach(viewer, { overlap: true });
+  loaded.scene.preview?.view.column;
+  viewer.get_vsb().previewBytes?.byteLength;
+  await exportWebPPreview(viewer, 0, { simplifiedDepth: false });
+  object.detach();
+}

@@ -1,7 +1,7 @@
 {
   "name": "viewstl",
-  "version": "2.0.0-rc.10",
-  "description": "Local-first STL, OBJ, 3MF, STEP and IGES viewer with native WebGL2 and transferable worker geometry",
+  "version": "2.0.0-rc.11",
+  "description": "Local-first WebGL2 viewer for STL, OBJ, 3MF, STEP, IGES and interactive WebP previews with VSB and VSJ scene support",
   "type": "module",
   "license": "MIT",
   "homepage": "https://www.viewstl.com/plugin/",
@@ -14,7 +14,10 @@
     "obj",
     "3mf",
     "step",
-    "iges"
+    "iges",
+    "webp",
+    "vsb",
+    "vsj"
   ],
   "publishConfig": {
     "access": "public",
@@ -54,7 +57,17 @@
     "./worker": "./build/viewstl.worker.js",
     "./browser": "./build/stl_viewer.min.js",
     "./assets/*": "./build/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./webp": {
+      "import": {
+        "types": "./build/webp-preview.d.ts",
+        "default": "./build/webp-preview.js"
+      },
+      "require": {
+        "types": "./build/webp-preview.d.cts",
+        "default": "./build/webp-preview.cjs"
+      }
+    }
   },
   "files": [
     "build",
@@ -62,9 +75,11 @@
     "docs/v2-usage.md",
     "docs/v2-compatibility.md",
     "docs/v2-verification.md",
-    "docs/releases/2.0.0-rc.10.md",
+    "docs/releases/2.0.0-rc.11.md",
     "legacy/README.md",
-    "THIRD-PARTY-NOTICES.txt"
+    "THIRD-PARTY-NOTICES.txt",
+    "examples/v2/webp.html",
+    "examples/v2/webp.js"
   ],
   "scripts": {
     "build": "node scripts/build-v2.mjs",

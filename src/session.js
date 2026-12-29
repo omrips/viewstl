@@ -209,6 +209,8 @@ export class ViewerSession {
   }
   _setTransform(id, kind, value, limit) {
     this._assertActive();
+    const preview = this._viewer?._preview;
+    if (preview && id === preview.id) return preview.setTransform(kind, value);
     if (
       !this._records.has(id) ||
       !value ||
@@ -238,6 +240,8 @@ export class ViewerSession {
     this._arrangement = "custom";
   }
   _manipulationModel(id) {
+    const preview = this._viewer?._preview;
+    if (preview && id === preview.id) return preview.getState();
     this.prepareManual(id);
     const record = this._record(id);
     return record
@@ -352,7 +356,10 @@ export class ViewerSession {
     this._assertActive();
     const accepted = [];
     for (const source of files) {
-      if (!formats.test(source.name))
+      if (
+        !formats.test(source.name) &&
+        !(this._options.prepare_preview && /\.webp$/i.test(source.name))
+      )
         this._error(
           failure("unsupported-format", "Unsupported model or scene format"),
           source,
@@ -431,6 +438,30 @@ export class ViewerSession {
         this._setBusy(true);
         this._emit({ type: "opening", name: source.name });
         try {
+          if (
+            this._options.prepare_preview &&
+            !source.remote &&
+            /\.webp$/i.test(source.name)
+          ) {
+            const controller = (this._sceneImport = new AbortController());
+            try {
+              const preview = await this._options.prepare_preview(
+                source,
+                undefined,
+                controller.signal,
+              );
+              if (!preview) throw new Error("The WebP preview could not be opened.");
+              if (token === this._generation)
+                this._emit({
+                  type: "preview-loaded",
+                  preview,
+                  name: source.name,
+                });
+            } finally {
+              if (this._sceneImport === controller) this._sceneImport = null;
+            }
+            continue;
+          }
           if (source.sceneFile || source.scene) {
             await this._openScene(source, token);
             continue;
@@ -525,6 +556,7 @@ export class ViewerSession {
           format: source.scene || sceneFormat(source.name),
           signal: controller.signal,
           files: companions,
+          prepare_preview: this._options.prepare_preview,
           on_progress: (progress) => {
             if (token === this._generation)
               this._emit({ type: "progress", scene: true, progress });
@@ -556,6 +588,7 @@ export class ViewerSession {
         type: "scene-loaded",
         name: source.name,
         ids: result.model_ids,
+        ...(result.preview ? { preview: result.preview } : {}),
       });
     } finally {
       if (this._sceneImport === controller) this._sceneImport = null;

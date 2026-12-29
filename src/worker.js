@@ -44,6 +44,7 @@ self.onmessage = async ({ data: { id, task } }) => {
         task.models,
         limits,
         (progress) => self.postMessage({ id, progress }),
+        task.previewBytes,
       );
     else if (task.kind === "zip")
       result = (await import("./archive.js")).zipScene(task.scene, limits);

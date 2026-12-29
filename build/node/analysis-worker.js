@@ -2586,6 +2586,9 @@ try {
 } catch (e) {
 }
 
+// src/scene-preview.js
+var previewLimit = 32 * 1024 * 1024;
+
 // src/archive.js
 var import_saxes = __toESM(require_saxes(), 1);
 var decoder = new TextDecoder("utf-8", { fatal: true });

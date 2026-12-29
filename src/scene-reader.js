@@ -1,3 +1,4 @@
+import { previewMember, previewLimit } from "./scene-preview.js";
 import { validateScene } from "./scene-import.js";
 import { unzipChecked } from "./archive.js";
 
@@ -19,6 +20,19 @@ export function readSceneDocument(buffer, format, limits) {
         file.byteOffset,
         file.byteOffset + file.byteLength,
       );
+    }
+    if (scene.preview) {
+      const bytes = archive.get(previewMember);
+      if (!bytes?.length || bytes.length > previewLimit || files[previewMember])
+        throw new Error("VSB WebP preview is missing or invalid");
+      return {
+        scene,
+        files,
+        previewBytes: bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ),
+      };
     }
     return { scene, files };
   }

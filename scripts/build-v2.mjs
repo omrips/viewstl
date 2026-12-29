@@ -52,6 +52,28 @@ await build({
   banner: { js: viewerBanner },
 });
 await copyFile(`${out}/stl_viewer.min.js`, `${out}/viewstl.min.js`);
+// Keep the optional WebP codec out of both core entry points.
+for (const [format, ext] of [
+  ["esm", "js"],
+  ["cjs", "cjs"],
+]) {
+  await build({
+    ...common,
+    entryPoints: ["src/webp-preview.js"],
+    format,
+    minify: true,
+    outfile: `${out}/webp-preview.${ext}`,
+    banner: { js: viewerBanner },
+  });
+}
+await copyFile("src/webp-preview.d.ts", `${out}/webp-preview.d.ts`);
+await writeFile(
+  `${out}/webp-preview.d.cts`,
+  (await readFile("src/webp-preview.d.ts", "utf8")).replaceAll(
+    '"./viewstl.js"',
+    '"./viewstl.cjs"',
+  ),
+);
 await build({
   ...common,
   entryPoints: { "viewstl.worker": "src/worker.js" },

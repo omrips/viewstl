@@ -1,5 +1,6 @@
 // Loaded only for packaged VSB/3MF operations; excluded from the STL core.
 import { Inflate, zipSync } from "fflate";
+import { previewMember, previewLimit } from "./scene-preview.js";
 import { SaxesParser } from "saxes";
 import { DEFAULT_LIMITS, finishGeometry, colorRGB } from "./geometry.js";
 import { assertMemory, MEMORY_OVERHEAD, TRIANGLE_MEMORY } from "./memory.js";
@@ -144,6 +145,13 @@ export function zipScene(scene, limits = DEFAULT_LIMITS) {
   const files = Object.create(null);
   files["json_data.vsj"] = new TextEncoder().encode(JSON.stringify(scene.vsj));
   let total = files["json_data.vsj"].length;
+  if (scene.vsj.preview) {
+    const bytes = new Uint8Array(scene.previewBytes);
+    if (!bytes.length || bytes.length > previewLimit)
+      throw new Error("Missing or invalid WebP preview");
+    files[previewMember] = bytes;
+    total += bytes.length;
+  }
   for (const file of scene.files) {
     const name = safePath(`${file.id}.stl`);
     const bytes = new Uint8Array(file.bin);

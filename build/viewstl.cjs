@@ -1,4 +1,4 @@
-//=========== Stl Viewer v2.0.0-rc.10, by Omri Rips, Viewstl.com, November 2026 ; admin@viewstl.com ===========
+//=========== Stl Viewer v2.0.0-rc.11, by Omri Rips, Viewstl.com, November 2026 ; admin@viewstl.com ===========
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -25,6 +25,47 @@ __export(commonjs_exports, {
   default: () => viewer_default
 });
 module.exports = __toCommonJS(commonjs_exports);
+
+// src/scene-preview.js
+var previewLimit = 32 * 1024 * 1024;
+var invalid = () => {
+  throw new Error("Invalid WebP preview in scene");
+};
+function number(value, min, max) {
+  if (!Number.isFinite(value) || value < min || value > max) invalid();
+  return value;
+}
+function point(value, limit) {
+  return Object.fromEntries(
+    ["x", "y", "z"].map((a) => [a, number(value?.[a], -limit, limit)])
+  );
+}
+function validatePreview(input) {
+  if (input?.version !== 1 || typeof input.filename !== "string" || input.filename.length > 1024 || !/\.webp$/i.test(input.filename) || /[\\/\x00-\x1f\x7f]/.test(input.filename))
+    invalid();
+  const { row, column, zoom } = input.view || {};
+  if (!Number.isInteger(row) || !Number.isInteger(column)) invalid();
+  const result = {
+    version: 1,
+    filename: input.filename,
+    view: {
+      row: number(row, 0, 14),
+      column: number(column, 0, 119),
+      zoom: number(zoom, 0.25, 4)
+    }
+  };
+  const p = input.placement;
+  if (p !== void 0)
+    result.placement = {
+      position: point(p.position, 1e12),
+      rotation: point(p.rotation, 36e4),
+      originalPosition: point(p.originalPosition, 1e12),
+      baseRadius: number(p.baseRadius, 1e-12, 1e12),
+      scale: number(p.scale, 1, 1e3),
+      opacity: number(p.opacity, 0.05, 1)
+    };
+  return result;
+}
 
 // src/math.js
 var add = (a, b) => a.map((v, i) => v + b[i]);
@@ -191,7 +232,7 @@ var animationKeys = [
   "scalez"
 ];
 var isScale = (key) => key.startsWith("scale");
-var number = (value, name, positive2 = false) => {
+var number2 = (value, name, positive2 = false) => {
   if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER || positive2 && value <= 0)
     throw new Error(`Invalid animation ${name}`);
   return value;
@@ -205,7 +246,7 @@ function animationPose(model) {
   return Object.fromEntries(
     animationKeys.map((key) => [
       key,
-      number(
+      number2(
         model[key] ?? (isScale(key) ? model.scale ?? 1 : 0),
         key,
         isScale(key)
@@ -219,7 +260,7 @@ function normalizeAnimation(input) {
   for (const mode of ["delta", "exact"]) {
     if (input[mode] == null) continue;
     const source = object(input[mode], mode), values = {};
-    const msec = number(source.msec ?? 300, "duration", true);
+    const msec = number2(source.msec ?? 300, "duration", true);
     if (source.loop !== void 0 && typeof source.loop !== "boolean")
       throw new Error("Animation loop must be a boolean");
     const loop = mode === "delta" && !!source.loop;
@@ -228,7 +269,7 @@ function normalizeAnimation(input) {
       if (value === void 0) continue;
       if (claimed.has(key))
         throw new Error(`Animation delta/exact conflict: ${key}`);
-      number(value, key, mode === "exact" && isScale(key));
+      number2(value, key, mode === "exact" && isScale(key));
       if (loop && isScale(key) && value < 0)
         throw new Error("Looping scale deltas cannot be negative");
       values[key] = value;
@@ -246,10 +287,10 @@ function normalizePlaybackState(input) {
   object(input, "playback state");
   if (input.version !== 1 || typeof input.paused !== "boolean")
     throw new Error("Invalid animation playback state version or paused flag");
-  const elapsed_ms = number(input.elapsed_ms, "elapsed time");
+  const elapsed_ms = number2(input.elapsed_ms, "elapsed time");
   if (elapsed_ms < 0) throw new Error("Invalid animation elapsed time");
   object(input.origin, "origin");
-  for (const key of animationKeys) number(input.origin[key], key, isScale(key));
+  for (const key of animationKeys) number2(input.origin[key], key, isScale(key));
   if (!Array.isArray(input.center) || input.center.length !== 3)
     throw new Error("Invalid animation pivot");
   return {
@@ -257,7 +298,7 @@ function normalizePlaybackState(input) {
     elapsed_ms,
     paused: input.paused,
     origin: animationPose(input.origin),
-    center: input.center.map((v) => number(v, "pivot"))
+    center: input.center.map((v) => number2(v, "pivot"))
   };
 }
 function createPlayback(definition, model, saved) {
@@ -270,7 +311,7 @@ function createPlayback(definition, model, saved) {
     );
     if (mode === "delta")
       for (const [key, value] of values)
-        number(origin[key] + value, `${key} endpoint`, isScale(key));
+        number2(origin[key] + value, `${key} endpoint`, isScale(key));
     return { mode, values, duration: a.msec, loop: !!a.loop, done: false };
   });
   const playback = {
@@ -293,7 +334,7 @@ function evaluatePlayback(playback, model) {
     for (const [key, value] of track.values) {
       const from = playback.origin[key];
       const to = track.mode === "delta" ? from + value * p : from * (1 - p) + value * p;
-      updates.push([key, number(to, `${key} result`, isScale(key))]);
+      updates.push([key, number2(to, `${key} result`, isScale(key))]);
     }
   }
   let scaleChanged = false;
@@ -309,7 +350,7 @@ function evaluatePlayback(playback, model) {
 function advancePlayback(playback, model, time) {
   if (playback.paused) return true;
   if (playback.last_time !== null)
-    playback.elapsed_ms = number(
+    playback.elapsed_ms = number2(
       playback.elapsed_ms + Math.max(0, time - playback.last_time),
       "elapsed time"
     );
@@ -371,7 +412,7 @@ function printOptions(input = {}) {
   const level = input.level ?? "basic";
   if (!["basic", "detailed"].includes(level))
     throw new Error("Choose basic or detailed print checks");
-  const number2 = (v, name, max = 1e9) => {
+  const number3 = (v, name, max = 1e9) => {
     if (!Number.isFinite(v) || v <= 0 || v > max)
       throw new Error(`Invalid ${name}`);
     return v;
@@ -383,9 +424,9 @@ function printOptions(input = {}) {
     profile = { technology: "fdm" };
     for (const key of ["min_wall_mm", "line_width_mm"])
       if (input.profile[key] != null)
-        profile[key] = number2(input.profile[key], key);
+        profile[key] = number3(input.profile[key], key);
     if (input.profile.overhang_degrees != null)
-      profile.overhang_degrees = number2(
+      profile.overhang_degrees = number3(
         input.profile.overhang_degrees,
         "overhang angle",
         89.9
@@ -394,11 +435,11 @@ function printOptions(input = {}) {
       if (!Array.isArray(input.profile.build_volume_mm) || input.profile.build_volume_mm.length !== 3)
         throw new Error("Build volume requires X, Y and Z");
       profile.build_volume_mm = input.profile.build_volume_mm.map(
-        (v) => number2(v, "build volume")
+        (v) => number3(v, "build volume")
       );
     }
   }
-  const time = number2(input.max_time_ms ?? 3e4, "check time limit", 12e4);
+  const time = number3(input.max_time_ms ?? 3e4, "check time limit", 12e4);
   return {
     level,
     profile,
@@ -1354,6 +1395,7 @@ var Renderer = class {
       (m) => m.opacity >= 1 && m.display !== "xray"
     ), transparent = visible.filter((m) => m.opacity < 1 || m.display === "xray").sort((a, b) => distance(b) - distance(a));
     const draw = (m) => {
+      if (m.id === -2 && m.drawPreview) return m.drawPreview(this, camera, vp);
       const matrix = modelMatrix(m), inv = inverse(matrix), g = m.geometry;
       gl.uniformMatrix4fv(u.mvp, false, new Float32Array(multiply(vp, matrix)));
       gl.uniformMatrix4fv(u.modelMatrix, false, new Float32Array(matrix));
@@ -1788,13 +1830,13 @@ function importScene(source, options = {}) {
     }
     job = null;
     check();
-    const { scene, files, base } = documentData;
+    const { scene, files, base, previewBytes } = documentData;
     const bookmarks = mergeBookmarks(
       this.get_camera_bookmarks(),
       scene.camera_bookmarks || []
     );
     this._sceneBytes -= held;
-    held = Object.values(files || {}).reduce((n, b) => n + b.byteLength, 0) + JSON.stringify(scene).length * 2;
+    held = Object.values(files || {}).reduce((n, b) => n + b.byteLength, 0) + JSON.stringify(scene).length * 2 + (previewBytes?.byteLength || 0);
     this._sceneBytes += held;
     const companions = options.files || [], missing = [];
     const models = scene.models.map((input) => {
@@ -1816,12 +1858,45 @@ function importScene(source, options = {}) {
         throw new Error("Scene URL references require a configured URL relay");
       return model;
     });
+    let previewFile, prepared;
+    if (scene.preview) {
+      if (typeof options.prepare_preview !== "function")
+        throw new Error(
+          "Open this scene in ViewSTL with WebP preview support."
+        );
+      const name = scene.preview.filename;
+      if (files)
+        previewFile = new File([previewBytes], name, { type: "image/webp" });
+      else {
+        const matches = [...new Set(companions)].filter((f) => f.name === name);
+        if (matches.length > 1)
+          throw new Error("More than one supplied file matches " + name);
+        previewFile = matches[0];
+        if (previewFile) usedFiles.add(previewFile);
+        else missing.push(name);
+      }
+    }
     if (missing.length)
       throw new Error(
-        "Choose the VSJ together with these model files: " + missing.slice(0, 8).join(", ") + (missing.length > 8 ? "\u2026" : "")
+        (scene.preview ? "Choose the VSJ together with these files: " : "Choose the VSJ together with these model files: ") + missing.slice(0, 8).join(", ") + (missing.length > 8 ? "\u2026" : "")
       );
     if (models.length + this._models.size > this.limits.max_archive_entries)
       throw new Error("Scene model count limit exceeded");
+    if (previewFile) {
+      check();
+      assertMemory(
+        this.limits,
+        this._occupiedMemory() + previewFile.size * 2 + MEMORY_OVERHEAD,
+        "preview import"
+      );
+      prepared = await options.prepare_preview(
+        previewFile,
+        scene.preview,
+        signal
+      );
+      check();
+      if (!prepared) throw new Error("The WebP preview could not be opened.");
+    }
     for (let index = 0; index < models.length; index++) {
       check();
       progress({ phase: "opening-model", loaded: index, total: models.length });
@@ -1887,7 +1962,12 @@ function importScene(source, options = {}) {
     this.camera_bookmarks = bookmarks;
     if (scene.display_units) this.display_units = scene.display_units;
     committed = true;
-    return { model_ids: ids, scene, used_files: [...usedFiles] };
+    return {
+      model_ids: ids,
+      scene,
+      used_files: [...usedFiles],
+      ...prepared ? { preview: prepared } : {}
+    };
   })().catch((error) => {
     cancel();
     throw error;
@@ -2370,7 +2450,7 @@ function modelOptions(input) {
   return out;
 }
 var StlViewer = class _StlViewer {
-  static version = "2.0.0-rc.10";
+  static version = "2.0.0-rc.11";
   static workerURL = null;
   constructor(parent, options = {}) {
     if (!parent?.appendChild)
@@ -2634,11 +2714,7 @@ var StlViewer = class _StlViewer {
       this.renderer.setDiagnostic(null);
     this._clip();
     try {
-      this.renderer.draw(
-        [...this._models.values()].filter((m) => !m._sceneImportPending),
-        this.camera,
-        this.bg_color
-      );
+      this.renderer.draw(this._sceneObjects(), this.camera, this.bg_color);
     } catch (error) {
       this.renderer.clear();
       this._error(error);
@@ -2648,10 +2724,19 @@ var StlViewer = class _StlViewer {
       this._invalidate();
     else this._lastTime = 0;
   }
-  _bounds() {
+  // A WebP reference participates only in visibility, framing and picking.
+  // Keep it out of the model registry used by all save and analysis paths.
+  _sceneObjects() {
+    const objects = [...this._models.values()].filter(
+      (m) => !m._sceneImportPending
+    );
+    if (this._preview) objects.push(this._preview);
+    return objects;
+  }
+  _bounds(includePreview = true) {
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     let count = 0;
-    for (const model of this._models.values())
+    for (const model of includePreview && this._preview ? this._sceneObjects() : this._models.values())
       if (model.geometry && !model._sceneImportPending) {
         count++;
         const { bounds } = model.geometry, matrix = modelMatrix(model);
@@ -2803,7 +2888,7 @@ var StlViewer = class _StlViewer {
     });
   }
   _occupiedMemory(except) {
-    let bytes = (this._exportBytes || 0) + (this._sceneBytes || 0) + (this._printBytes || 0) + (this._printCache ? 4 * 1024 ** 2 : 0);
+    let bytes = (this._exportBytes || 0) + (this._sceneBytes || 0) + (this._preview?.memoryBytes || 0) + (this._printBytes || 0) + (this._printCache ? 4 * 1024 ** 2 : 0);
     for (const m of this._models.values())
       if (m !== except) {
         const reservations = this._memoryReservations?.get(m);
@@ -2971,6 +3056,7 @@ var StlViewer = class _StlViewer {
   }
   clean() {
     if (this.killsign) return;
+    this._preview?.detach();
     this._generation++;
     this._printCache = null;
     this.camera_bookmarks = [];
@@ -3182,7 +3268,9 @@ var StlViewer = class _StlViewer {
   }
   set_selection(id) {
     return this._guard(() => {
-      this.renderer?.setSelection(id === null ? null : this._model(id));
+      this.renderer?.setSelection(
+        id === null ? null : this._preview?.id === id ? this._preview : this._model(id)
+      );
       this._invalidate();
     });
   }
@@ -3386,15 +3474,19 @@ var StlViewer = class _StlViewer {
     ]);
     const direction = norm(sub(far, this.camera.position));
     let id = null, distance = Infinity;
-    for (const m of this._models.values())
+    for (const m of this._sceneObjects())
       if (m.geometry && m.opacity > 0 && m.color !== "transparent") {
-        const inv = inverse(modelMatrix(m));
-        const t = intersectGeometry(
-          m.geometry,
-          transform(inv, this.camera.position),
-          transform(inv, direction, 0),
-          sectionPlane(m.geometry.bounds, m.section)
-        );
+        let t;
+        if (m === this._preview) t = m.hit(direction, this.camera);
+        else {
+          const inv = inverse(modelMatrix(m));
+          t = intersectGeometry(
+            m.geometry,
+            transform(inv, this.camera.position),
+            transform(inv, direction, 0),
+            sectionPlane(m.geometry.bounds, m.section)
+          );
+        }
         if (t < distance) {
           distance = t;
           id = m.id;
@@ -3645,10 +3737,15 @@ var StlViewer = class _StlViewer {
         "Wait for models to finish opening before saving the scene"
       );
     const models = [...this._models.values()];
-    if (!models.length) throw new Error("No models to export");
+    const preview = this._preview ?? options.preview;
+    if (!models.length && !preview) throw new Error("No models to export");
+    const total = models.length + Number(!!preview);
+    const attachmentSize = format === "vsb" && preview ? preview.sourceSize : 0;
+    if (preview && (!Number.isSafeInteger(preview.sourceSize) || preview.sourceSize < 1 || preview.sourceSize > previewLimit))
+      throw new Error("Invalid preview file size");
     if (models.some((m) => !m.geometry))
       throw new Error("A model has not finished loading");
-    if (models.length + (format === "vsb" ? 1 : 0) > this.limits.max_archive_entries)
+    if (total + (format === "vsb" ? 1 : 0) > this.limits.max_archive_entries)
       throw new Error("Scene model count limit exceeded");
     const triangles = models.reduce((sum, m) => sum + m.geometry.triangles, 0);
     if (triangles > this.limits.max_triangles)
@@ -3658,16 +3755,18 @@ var StlViewer = class _StlViewer {
       !!options.force_basename,
       format === "vsb"
     );
+    if (preview) scene.preview = validatePreview(preview.sceneData());
     const json = JSON.stringify(scene), manifestBytes = new Blob([json]).size;
     if (manifestBytes > this.limits.max_file_bytes)
       throw new Error("Scene manifest size limit exceeded");
-    if (format === "vsb" && manifestBytes + models.length * 84 + triangles * 50 > this.limits.max_uncompressed_bytes)
+    if (format === "vsb" && manifestBytes + attachmentSize + models.length * 84 + triangles * 50 > this.limits.max_uncompressed_bytes)
       throw new Error("Scene archive limit exceeded");
-    const working = MEMORY_OVERHEAD + json.length * 8 + (format === "vsb" ? triangles * 512 : 0);
+    const working = MEMORY_OVERHEAD + json.length * 8 + attachmentSize * 5 + (format === "vsb" ? triangles * 512 : 0);
     assertMemory(this.limits, this._occupiedMemory() + working, "scene export");
     this._exportBytes += working;
     let job, cancel, callbackError;
     try {
+      const previewBytes = attachmentSize ? preview.sourceBytes() : null;
       const snapshot = format === "vsb" ? models.map((m, index) => ({
         id: m.id,
         triangles: m.geometry.triangles,
@@ -3678,7 +3777,7 @@ var StlViewer = class _StlViewer {
       })) : null;
       options.on_progress?.({
         loaded: 0,
-        total: models.length,
+        total,
         phase: "exporting"
       });
       checkAbort();
@@ -3686,8 +3785,8 @@ var StlViewer = class _StlViewer {
       if (format === "vsj") {
         blob = new Blob([json], { type: "application/json" });
         options.on_progress?.({
-          loaded: models.length,
-          total: models.length,
+          loaded: total,
+          total,
           phase: "complete"
         });
       } else {
@@ -3696,6 +3795,7 @@ var StlViewer = class _StlViewer {
             kind: "export-scene",
             scene,
             models: snapshot,
+            previewBytes,
             limits: this.limits
           },
           (progress) => {
@@ -3706,10 +3806,13 @@ var StlViewer = class _StlViewer {
               job.cancel();
             }
           },
-          snapshot.flatMap((m) => [
-            m.positions.buffer,
-            ...m.colors ? [m.colors.buffer] : []
-          ])
+          [
+            ...previewBytes ? [previewBytes] : [],
+            ...snapshot.flatMap((m) => [
+              m.positions.buffer,
+              ...m.colors ? [m.colors.buffer] : []
+            ])
+          ]
         );
         cancel = () => job.cancel();
         signal?.addEventListener("abort", cancel, { once: true });
@@ -3800,6 +3903,7 @@ var StlViewer = class _StlViewer {
         }
         data.models.push(model);
       }
+    if (this._preview) data.preview = this._preview.sceneData();
     return as_js_obj ? data : JSON.stringify(data);
   }
   download_vsj(filename = "1.vsj") {
@@ -3811,6 +3915,7 @@ var StlViewer = class _StlViewer {
   get_vsb() {
     return {
       vsj: this.get_vsj(true, true, true),
+      ...this._preview ? { previewBytes: this._preview.sourceBytes() } : {},
       files: [...this._models.values()].filter((m) => m.geometry).map((m) => ({
         id: m.id,
         bin: m._animation ? exportSTL(m.geometry, [1, 1, 1], [0, 0, 0]) : this.get_stl_bin(m.id)
@@ -4652,6 +4757,8 @@ var ViewerSession = class {
   }
   _setTransform(id, kind, value, limit) {
     this._assertActive();
+    const preview = this._viewer?._preview;
+    if (preview && id === preview.id) return preview.setTransform(kind, value);
     if (!this._records.has(id) || !value || !axes4.every(
       (a) => Number.isFinite(value[a]) && Math.abs(value[a]) <= limit
     ))
@@ -4677,6 +4784,8 @@ var ViewerSession = class {
     this._arrangement = "custom";
   }
   _manipulationModel(id) {
+    const preview = this._viewer?._preview;
+    if (preview && id === preview.id) return preview.getState();
     this.prepareManual(id);
     const record = this._record(id);
     return record ? { ...record, center: modelCenter(record), radius: modelRadius(record) } : null;
@@ -4785,7 +4894,7 @@ var ViewerSession = class {
     this._assertActive();
     const accepted = [];
     for (const source of files) {
-      if (!formats.test(source.name))
+      if (!formats.test(source.name) && !(this._options.prepare_preview && /\.webp$/i.test(source.name)))
         this._error(
           failure("unsupported-format", "Unsupported model or scene format"),
           source
@@ -4857,6 +4966,26 @@ var ViewerSession = class {
         this._setBusy(true);
         this._emit({ type: "opening", name: source.name });
         try {
+          if (this._options.prepare_preview && !source.remote && /\.webp$/i.test(source.name)) {
+            const controller = this._sceneImport = new AbortController();
+            try {
+              const preview = await this._options.prepare_preview(
+                source,
+                void 0,
+                controller.signal
+              );
+              if (!preview) throw new Error("The WebP preview could not be opened.");
+              if (token === this._generation)
+                this._emit({
+                  type: "preview-loaded",
+                  preview,
+                  name: source.name
+                });
+            } finally {
+              if (this._sceneImport === controller) this._sceneImport = null;
+            }
+            continue;
+          }
           if (source.sceneFile || source.scene) {
             await this._openScene(source, token);
             continue;
@@ -4940,6 +5069,7 @@ var ViewerSession = class {
           format: source.scene || sceneFormat(source.name),
           signal: controller.signal,
           files: companions,
+          prepare_preview: this._options.prepare_preview,
           on_progress: (progress) => {
             if (token === this._generation)
               this._emit({ type: "progress", scene: true, progress });
@@ -4968,7 +5098,8 @@ var ViewerSession = class {
       this._emit({
         type: "scene-loaded",
         name: source.name,
-        ids: result.model_ids
+        ids: result.model_ids,
+        ...result.preview ? { preview: result.preview } : {}
       });
     } finally {
       if (this._sceneImport === controller) this._sceneImport = null;

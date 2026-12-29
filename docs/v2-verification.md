@@ -1,5 +1,14 @@
 # ViewSTL v2 verification
 
+## 29 December 2026 — rc.11 WebP previews
+
+The browser and Node builds, 160 unit tests, strict browser and Node type checks
+and all 37 legacy file checks passed. Desktop Chrome ran the local WebP example
+with a binary STL and an exported preview. It displayed and rotated the image,
+saved preview-only and mixed VSB and VSJ files, then reopened each with the
+required companions. The mixed scene retained the 15° rotation.
+
+
 This file records dated checks. Older sections describe the alpha at the time
 of each check; release-candidate results are recorded separately below.
 

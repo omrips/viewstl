@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ViewSTL · WebP and scene files</title>
+<link rel="icon" href="data:,">
+<style>
+ body {font:16px/1.5 system-ui,sans-serif;margin:2rem auto;padding:0 1rem;max-width:900px;color:#203549}
+ h1 {font-size:1.45rem}
+ #viewer {height:52vh;border:1px solid #becdd9;border-radius:10px;overflow:hidden}
+ fieldset {border:none;padding:0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ input {max-width:100%}
+ button {padding:.55em .85em;border:1px solid #92acbf;border-radius:6px;background:white;font:inherit;color:inherit}
+ button:enabled {cursor:pointer}
+ button:disabled {opacity:.45}
+</style>
+<h1>Interactive WebP previews</h1>
+<p>Choose an STL to export a preview, or open a ViewSTL WebP alone or with a model.
+Drag to orbit. Open a VSB by itself, or select a VSJ and all its companion files together.</p>
+<fieldset id="controls">
+  <input type="file" aria-label="Open models or a scene" id="files" multiple accept=".stl,.obj,.3mf,.stp,.step,.igs,.iges,.webp,.vsb,.vsj">
+  <button id="export" disabled>First model to WebP</button>
+  <button id="rotate" disabled>Turn preview 15°</button>
+  <button id="vsb" disabled>Save VSB</button>
+  <button id="vsj" disabled>Save VSJ</button>
+  <button id="clear">Clear</button>
+</fieldset>
+<p role="status" id="status">Files stay on this device.</p>
+<div id="viewer"></div>
+<p>VSB includes every regular model's geometry. To share only a preview, send just the WebP or save a scene containing only that preview. Images and depth can reveal approximate shape.</p>
+<script type="module" src="./webp.js"></script>
+</html>

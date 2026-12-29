@@ -94,7 +94,7 @@ export function importScene(source, options = {}) {
     }
     job = null;
     check();
-    const { scene, files, base } = documentData;
+    const { scene, files, base, previewBytes } = documentData;
     const bookmarks = mergeBookmarks(
       this.get_camera_bookmarks(),
       scene.camera_bookmarks || [],
@@ -102,7 +102,8 @@ export function importScene(source, options = {}) {
     this._sceneBytes -= held;
     held =
       Object.values(files || {}).reduce((n, b) => n + b.byteLength, 0) +
-      JSON.stringify(scene).length * 2;
+      JSON.stringify(scene).length * 2 +
+      (previewBytes?.byteLength || 0);
     this._sceneBytes += held;
     const companions = options.files || [],
       missing = [];
@@ -125,14 +126,49 @@ export function importScene(source, options = {}) {
         throw new Error("Scene URL references require a configured URL relay");
       return model;
     });
+    let previewFile, prepared;
+    if (scene.preview) {
+      if (typeof options.prepare_preview !== "function")
+        throw new Error(
+          "Open this scene in ViewSTL with WebP preview support.",
+        );
+      const name = scene.preview.filename;
+      if (files)
+        previewFile = new File([previewBytes], name, { type: "image/webp" });
+      else {
+        const matches = [...new Set(companions)].filter((f) => f.name === name);
+        if (matches.length > 1)
+          throw new Error("More than one supplied file matches " + name);
+        previewFile = matches[0];
+        if (previewFile) usedFiles.add(previewFile);
+        else missing.push(name);
+      }
+    }
     if (missing.length)
       throw new Error(
-        "Choose the VSJ together with these model files: " +
+        (scene.preview
+          ? "Choose the VSJ together with these files: "
+          : "Choose the VSJ together with these model files: ") +
           missing.slice(0, 8).join(", ") +
           (missing.length > 8 ? "…" : ""),
       );
     if (models.length + this._models.size > this.limits.max_archive_entries)
       throw new Error("Scene model count limit exceeded");
+    if (previewFile) {
+      check();
+      assertMemory(
+        this.limits,
+        this._occupiedMemory() + previewFile.size * 2 + MEMORY_OVERHEAD,
+        "preview import",
+      );
+      prepared = await options.prepare_preview(
+        previewFile,
+        scene.preview,
+        signal,
+      );
+      check();
+      if (!prepared) throw new Error("The WebP preview could not be opened.");
+    }
     for (let index = 0; index < models.length; index++) {
       check();
       progress({ phase: "opening-model", loaded: index, total: models.length });
@@ -206,7 +242,12 @@ export function importScene(source, options = {}) {
     this.camera_bookmarks = bookmarks;
     if (scene.display_units) this.display_units = scene.display_units;
     committed = true;
-    return { model_ids: ids, scene, used_files: [...usedFiles] };
+    return {
+      model_ids: ids,
+      scene,
+      used_files: [...usedFiles],
+      ...(prepared ? { preview: prepared } : {}),
+    };
   })()
     .catch((error) => {
       cancel();

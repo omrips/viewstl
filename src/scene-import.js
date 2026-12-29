@@ -1,3 +1,4 @@
+import { validatePreview } from "./scene-preview.js";
 import {
   validateBookmarks,
   validateSizeState,
@@ -31,11 +32,16 @@ export function validateScene(input, limits) {
   if (
     !input ||
     !Array.isArray(input.models) ||
-    !input.models.length ||
+    (!input.models.length && !input.preview) ||
     input.models.length > limits.max_archive_entries
   )
     throw new Error("Invalid, empty or oversized scene manifest");
   const scene = { models: [] };
+  if (input.preview !== undefined) {
+    scene.preview = validatePreview(input.preview);
+    if (!input.models.length && scene.preview.placement)
+      throw new Error("Preview placement requires a model");
+  }
   if (input.camera_bookmarks !== undefined)
     scene.camera_bookmarks = validateBookmarks(input.camera_bookmarks);
   if (input.display_units !== undefined)
