@@ -1,6 +1,6 @@
 # Viewstl
 
-Javascript STL/OBJ/3MF/STEP/IGES 3D files Viewer
+JavaScript viewer for STL, OBJ, 3MF, STEP, IGES and interactive ViewSTL WebP previews
 
 **ViewSTL v2.00 — release candidate 2.0.0-rc.11.** A new native WebGL 2 implementation; no THREE.js runtime required. Reads local files on the user's device, with resizing, units, duplication, camera bookmarks, model exports, animation, VSB/VSJ scene saving and mesh checks. [Colored binary STL](docs/v2-usage.md#local-mesh-export) can be opened and saved locally.
 
@@ -22,10 +22,21 @@ Replace `mystl.stl` with your model and serve the page over HTTP(S). Keep the wo
 
 ## Interactive WebP previews
 
-Use the optional `viewstl/webp` module to export and display 108 transparent
-views with optional simplified depth. Combine one preview with regular models
-and save a self-contained VSB or a VSJ with separate files. A mixed VSB includes
-the regular meshes. Share the WebP alone to omit the original geometry.
+A customer choosing a design may want to turn it around and check the back.
+A single screenshot shows only one angle. A conventional 3D viewer downloads
+the model, even if you hide its download button. A ViewSTL WebP provides
+108 transparent views of the selected model in one file. Dragging picks the
+nearest view, so the customer can look around without receiving the mesh.
+
+- **Share a design.** In [ViewSTL](https://www.viewstl.com/), choose **Save → WebP**.
+  Send just that file, or host the unchanged bytes and paste its public link into the
+  [embed builder](https://www.viewstl.com/embed/?sample=webp).
+- **Build your own viewer.** Use the optional `viewstl/webp` module. Include
+  simplified depth to show which parts overlap a regular model, or export
+  images only. The preview contains no source triangles or physical dimensions.
+- **Keep the model for measurement or printing.** The views and optional depth
+  can reveal approximate shape. A mixed VSB includes every regular mesh.
+  A VSJ needs its referenced WebP and model files.
 
 [WebP API and scene examples](docs/v2-usage.md#interactive-webp-previews) ·
 [Complete local viewer](examples/v2/webp.html) ·

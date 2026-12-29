@@ -1,6 +1,6 @@
 # Native WebGL2 plugin: compatibility requirements
 
-Interactive WebP is an optional browser extension in rc.11. Use the [preview hook](v2-usage.md#interactive-webp-previews) with ViewerSession or import_scene. Existing mesh-only scenes retain their original layout. Older readers may omit the preview or reject a preview-only scene. The legacy load_vsb and load_vsj helpers have no preview hook.
+Interactive WebP is an optional browser module in rc.11. It lets a visitor turn a set of rendered views without downloading the original mesh. Standard image viewers may play a single row as an animation. Re-encoding the WebP can discard the extra views and optional depth. A preview has no mesh for measurement, STL export or print checks. Use the [preview hook](v2-usage.md#interactive-webp-previews) with ViewerSession or import_scene. Existing mesh-only scenes retain their original layout. Older readers may omit the preview or reject a preview-only scene. The legacy load_vsb and load_vsj helpers have no preview hook.
 
 Status: v2 implemented; release candidate `2.0.0-rc.11`. This document records the requirements, updated for the approved main-branch layout;
 see [usage and intentional differences](v2-usage.md) for the implemented

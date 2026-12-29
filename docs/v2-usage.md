@@ -8,6 +8,10 @@ is its staging site. This guide documents the plugin, which you can host indepen
 
 ## Quick start
 
+For product pages or design reviews where the model should stay private,
+start with [interactive WebP previews](#interactive-webp-previews). The
+model examples below load real geometry into the visitor’s browser.
+
 Download the plugin ZIP from the [GitHub release](https://github.com/omrips/viewstl/releases/tag/v2.0.0-rc.11),
 then copy its complete `build/` folder to `/viewstl-v2/` on your website.
 Paste these three lines into your page's `<body>`:
@@ -277,7 +281,7 @@ fallback. This is a limit estimate, not a free-memory measurement.
 | Session API | Contract |
 | --- | --- |
 | `ready()`, `viewer` | Explicitly initialize and await the viewer; the property is null before initialization. |
-| `openFiles(files)` | Queue Files or configured {name, url, size?} sources. VSB/VSJ imports and VSJ companions use the same path. |
+| `openFiles(files)` | Queue Files or configured {name, url, size?} sources. Use the same path for VSB/VSJ imports, VSJ companions and local WebP previews with `prepare_preview`. |
 | `openURL(url, format?)` | Queue a remote model/scene through the explicitly configured same-origin relay. |
 | `cancelLoading()` | Cancel queued/active loading, retaining existing models. |
 | `getModel(id)`, `getModels()` | Detached metadata including name, bounds, transforms, reset baselines and animation definition/state; no private geometry buffers. |
@@ -327,8 +331,9 @@ callbacks are still called.
 | `animation` | `id`, `state`, `reason` | Model playback changed; see animation callbacks. |
 
 Local model files, VSB scenes and VSJ scenes use `openFiles()`. Include a local
-VSJ's companion files in the same selection. A VSB is self-contained. The session
-does not install page-wide drop handlers: your UI chooses where dropping is allowed.
+VSJ's companion files in the same selection. A VSB is self-contained. For a local
+WebP or a scene containing one, configure the [preview hook](#interactive-webp-previews)
+and attach the object returned in the session event. Your UI chooses where to allow drops.
 
 ```js
 // Add after constructing session; remove these listeners when unmounting your UI.
@@ -427,6 +432,7 @@ the plugin repository or npm package. Ordinary `StlViewer` integrations keep the
   `scripts/prepare-cad.mjs` replaces the pinned glue's dynamic bindings with
   static closures and adds its heap ceiling. The WASM is unmodified. Adapted
   glue, the recipe, license texts and source references ship with the assets.
+- [Interactive ViewSTL WebP previews](#interactive-webp-previews) via the optional browser module.
 - VSJ JSON and VSB archives containing `json_data.vsj`, model files and an optional interactive WebP preview.
 - ZIP/3MF uses separately loaded worker chunks containing pinned fflate,
   saxes and xmlchars. Those chunks are not fetched for ordinary STL/OBJ.
@@ -894,18 +900,47 @@ Depth translates along the eye-to-model ray while holding the camera fixed.
 
 ## Interactive WebP previews
 
+A furniture maker wants a customer to check how the back of a chair looks.
+A PNG shows one angle. Sending an STL gives the customer the triangles, even
+when a web page hides its download button. A ViewSTL WebP lets the customer
+turn and zoom the chair while the maker keeps the model.
+
+Each export captures one visible model in a single pose from 108 viewpoints.
+The file stores 36 transparent images per elevation (−35°, 20° and 65°).
+Dragging selects the nearest view, so you can see small steps as the angle
+changes. A standard animated WebP viewer can play the default row. The extra
+views and camera information let ViewSTL respond to the user. Ordinary WebP
+photos and animations lack this information.
+
+**Choose what to share**
+
+- For visual feedback or a product page, send just the exported WebP. The
+  file omits the source triangles and physical dimensions. Recipients can
+  copy the images and estimate the shape, particularly when depth is included.
+- For a comparison with a real mesh, keep the default simplified depth.
+  A 40 × 40 map per view approximates which surface is in front and helps
+  with picking. The images supply the visible colors and edges. Images-only
+  exports use a single flat depth per view. Placement and scale are visual.
+- For accurate measurements, section cuts, editing or printing, supply a
+  suitable model file to the intended recipient. A mixed VSB includes all
+  regular meshes. A VSJ can disclose filenames and source URLs.
+
+**Embed a preview without writing a viewer**
+
+Choose **Save → WebP** in [ViewSTL](https://www.viewstl.com/), host the
+unchanged file (up to 32 MiB) and paste its public URL into the
+[WebP embed builder](https://www.viewstl.com/embed/?sample=webp). For a URL
+without a file extension, choose **WebP preview only** before pasting.
+Copy the iframe into your page. The hosted viewer fetches that public file
+through the ViewSTL relay. The URL is visible in the page source. Disable
+image conversion and optimization on your host to preserve the extra views.
+
+**Integrate with your own page**
+
 Use the optional browser module `viewstl/webp` or `@omrips/viewstl/webp`.
 With the release ZIP, import the same functions from `./build/webp-preview.js`.
 Keep that file next to the matching viewer, worker, chunks and CAD directory.
 The Node analysis entry handles geometry only.
-
-A ViewSTL preview is a WebP file with additional viewpoints. An ordinary photo,
-animated WebP or re-encoded preview lacks the required ViewSTL data. Keep the
-original bytes when sharing. Most WebP players show the default animated row.
-ViewSTL chooses the closest of 108 transparent images (36 angles at each of
-−35°, 20° and 65°). The default 40 × 40 depth maps approximate overlap and
-picking. Colors and edges come from the images. With depth disabled, each image
-has one flat depth. Sizing is relative to the scene.
 
 ### Export a preview
 
@@ -923,10 +958,8 @@ const previewFile = new File([blob], filename, { type: 'image/webp' });
 
 Pass `simplifiedDepth: false` for images only. An optional `signal` cancels
 export. Keep the viewport dimensions stable while rendering. The browser must
-support WebP encoding. The file omits source triangles and physical dimensions.
-Images and coarse depth can still reveal approximate shape. A mixed VSB also
-contains the actual meshes of every regular model. For preview-only sharing,
-send the WebP itself or a VSB containing only the preview.
+support WebP encoding. To check the result, open the exported file by itself
+in a fresh viewer and drag to change both the angle and elevation.
 
 ### Open files in a custom interface
 
@@ -976,7 +1009,10 @@ Use `object.id` with `session.setPosition`, `session.setRotation`,
 `session.moveDepth` or `viewer.set_selection`. Scale ranges from 1 to 1000 percent
 and opacity from 0.05 to 1. `reset()` restores the initial placement and appearance.
 `object.sourceBytes()` returns a copy of the original file. Preview files are
-limited to 32 MiB. The plugin reads local files and never fetches preview URLs.
+limited to 32 MiB. The plugin expects a local file. For a remote preview,
+fetch it in your page, check the HTTP status and pass the response bytes as a
+`File` to `prepareWebPPreview`. Your host must allow the browser to read the file.
+The hosted embed builder handles public URLs separately.
 
 ### Restore a preview from a scene
 
